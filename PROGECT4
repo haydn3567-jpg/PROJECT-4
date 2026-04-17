@@ -1,0 +1,155 @@
+import pygame
+import math
+import random
+
+# --- Configuration ---
+WIDTH, HEIGHT = 800, 600
+FPS = 60
+PLAYER_SPEED = 5
+BULLET_SPEED = 12
+ENEMY_SPEED = 3
+SPAWN_RATE = 40  # Lower is faster
+
+# Colors
+BLACK  = (18, 18, 18)
+WHITE  = (255, 255, 255)
+RED    = (255, 80, 80)
+GREEN  = (80, 255, 80)
+YELLOW = (255, 230, 0)
+
+class Player(pygame.sprite.Sprite):
+    def __init__(self):
+        super().__init__()
+        # Create a triangle sprite
+        self.image = pygame.Surface((40, 40), pygame.SRCALPHA)
+        pygame.draw.polygon(self.image, GREEN, [(20, 0), (0, 40), (40, 40)])
+        self.original_image = self.image
+        self.rect = self.image.get_rect(center=(WIDTH//2, HEIGHT//2))
+        self.pos = pygame.Vector2(self.rect.center)
+        self.angle = 0
+
+    def update(self):
+        # Movement
+        keys = pygame.key.get_pressed()
+        move = pygame.Vector2(0, 0)
+        if keys[pygame.K_w]: move.y -= 1
+        if keys[pygame.K_s]: move.y += 1
+        if keys[pygame.K_a]: move.x -= 1
+        if keys[pygame.K_d]: move.x += 1
+        
+        if move.length() > 0:
+            self.pos += move.normalize() * PLAYER_SPEED
+
+        # Keep on screen
+        self.pos.x = max(20, min(WIDTH - 20, self.pos.x))
+        self.pos.y = max(20, min(HEIGHT - 20, self.pos.y))
+
+        # Rotate to face mouse
+        mx, my = pygame.mouse.get_pos()
+        dx, dy = mx - self.pos.x, my - self.pos.y
+        self.angle = math.degrees(math.atan2(-dy, dx)) - 90
+        
+        self.image = pygame.transform.rotate(self.original_image, self.angle)
+        self.rect = self.image.get_rect(center=self.pos)
+
+class Bullet(pygame.sprite.Sprite):
+    def __init__(self, pos, angle):
+        super().__init__()
+        self.image = pygame.Surface((10, 10), pygame.SRCALPHA)
+        pygame.draw.circle(self.image, YELLOW, (5, 5), 5)
+        self.rect = self.image.get_rect(center=pos)
+        self.pos = pygame.Vector2(pos)
+        # Calculate velocity based on player's angle
+        rad = math.radians(-angle - 90)
+        self.vel = pygame.Vector2(math.cos(rad), math.sin(rad)) * BULLET_SPEED
+
+    def update(self):
+        self.pos += self.vel
+        self.rect.center = self.pos
+        if not (0 <= self.pos.x <= WIDTH and 0 <= self.pos.y <= HEIGHT):
+            self.kill()
+
+class Enemy(pygame.sprite.Sprite):
+    def __init__(self, target):
+        super().__init__()
+        self.image = pygame.Surface((30, 30))
+        self.image.fill(RED)
+        self.target = target
+        # Spawn outside the screen
+        side = random.choice(['t', 'b', 'l', 'r'])
+        if side == 't': x, y = random.randint(0, WIDTH), -30
+        elif side == 'b': x, y = random.randint(0, WIDTH), HEIGHT + 30
+        elif side == 'l': x, y = -30, random.randint(0, HEIGHT)
+        else: x, y = WIDTH + 30, random.randint(0, HEIGHT)
+        
+        self.rect = self.image.get_rect(center=(x, y))
+        self.pos = pygame.Vector2(self.rect.center)
+
+    def update(self):
+        dir_vec = (pygame.Vector2(self.target.rect.center) - self.pos)
+        if dir_vec.length() > 0:
+            self.pos += dir_vec.normalize() * ENEMY_SPEED
+        self.rect.center = self.pos
+
+# --- Main Game Loop ---
+def main():
+    pygame.init()
+    screen = pygame.display.set_mode((WIDTH, HEIGHT))
+    pygame.display.set_caption("2D Vector Shooter")
+    clock = pygame.time.Clock()
+
+    all_sprites = pygame.sprite.Group()
+    bullets = pygame.sprite.Group()
+    enemies = pygame.sprite.Group()
+
+    player = Player()
+    all_sprites.add(player)
+
+    spawn_timer = 0
+    score = 0
+    font = pygame.font.SysFont("Arial", 24)
+
+    running = True
+    while running:
+        clock.tick(FPS)
+        
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                running = False
+            if event.type == pygame.MOUSEBUTTONDOWN:
+                b = Bullet(player.pos, player.angle)
+                all_sprites.add(b)
+                bullets.add(b)
+
+        # Spawn enemies
+        spawn_timer += 1
+        if spawn_timer >= SPAWN_RATE:
+            e = Enemy(player)
+            all_sprites.add(e)
+            enemies.add(e)
+            spawn_timer = 0
+
+        all_sprites.update()
+
+        # Collisions: Bullets vs Enemies
+        hits = pygame.sprite.groupcollide(enemies, bullets, True, True)
+        for hit in hits:
+            score += 10
+
+        # Collisions: Player vs Enemies
+        if pygame.sprite.spritecollide(player, enemies, False):
+            running = False # Game Over
+
+        # Draw
+        screen.fill(BLACK)
+        all_sprites.draw(screen)
+        
+        score_text = font.render(f"Score: {score}", True, WHITE)
+        screen.blit(score_text, (10, 10))
+        
+        pygame.display.flip()
+
+    pygame.quit()
+
+if __name__ == "__main__":
+    main()
